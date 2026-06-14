@@ -1,0 +1,44 @@
+# Tactical Formation - Game Design Document
+
+## 1. Overview
+Tactical Formation is a turn-based tactical strategy game played on an 8x8 grid. Players command a roster of specialized units with the ultimate goal of defeating the opponent's Commander. The game supports Single Player (vs AI using Minimax) and Multiplayer (Networked via WebSocket Relay).
+
+## 2. Core Mechanics
+- **Grid System:** 8x8 square grid. Distance is calculated using Chebyshev distance (diagonal movement costs 1 step, just like orthogonal).
+- **Turn Structure:** The game uses an alternating turn system (similar to Chess). On a player's turn, they select ONE unit, optionally move it within its movement range, and then perform an action (Attack or Ability). Performing an action immediately ends the player's turn. 
+- **Undo Move:** A player can undo a unit's movement as long as they haven't committed to an attack or ability yet.
+- **Win Condition:** A player wins immediately if the opponent's Commander is destroyed.
+- **Phases:** 
+  - *Menu Phase*: Choose game mode (VS AI or VS Human Network).
+  - *Placement Phase*: Players place their units in their respective spawn zones (bottom 3 rows for Player 1, top 3 rows for Player 2).
+  - *Battle Phase*: Alternating turns until a Commander falls.
+  - *Game Over*: Displays the winner.
+
+## 3. Unit Attributes
+Each unit possesses the following stats:
+- **HP (Health Points):** How much damage a unit can take.
+- **Attack (ATK):** Base damage dealt. Damage calculation is typically `Attacker ATK - Defender DEF`.
+- **Defense (DEF):** Damage reduction.
+- **Movement Range:** Maximum Chebyshev distance the unit can move in one turn. Movement cannot pass through enemy units but can pass through empty cells.
+- **Attack Range:** Maximum distance for a standard basic attack.
+- **Ability:** A unique active skill that can be used instead of a standard attack.
+
+## 4. Unit Classes
+While exact stat numbers may vary, the game features the following distinct unit classes:
+1. **Commander:** The kingpiece. High stats, but losing this unit loses the game. Has a "Rally" ability what buff damage of adjacent allies for 3 turns.
+2. **Warrior:** A standard melee fighter. Features a "Whirlwind" ability that damages all adjacent enemy army units.
+3. **Knight:** Highly mobile. Features a "Charge" ability that targets unblocked straight or diagonal lines.
+4. **Mage:** Ranged magic attacker. Likely features AOE or high-damage ranged abilities.
+5. **Archer:** Standard ranged attacker. Features a "Volley" ability that does AOE damage.
+6. **Shield Bearer:** Defensive tank. Features a "Protect" ability (an instant self-buff) that grants defense/immunity bonuses to adjacent allies when active for 2 turns.
+
+## 5. Technical Architecture
+- **AI System:** Implements a Minimax algorithm for the AI opponent. The depth of the search tree scales from 1 (Random/Greedy) to 10 based on the AI difficulty level. Difficulty automatically scales up when the player wins.
+- **Network:** Uses a custom WebSocket relay server (Node/Python) for passing JSON game state messages (`unit_moved`, `unit_attacked`, `unit_move_undone`, `end_turn`).
+
+## 6. AI Guidelines for Recreation
+If using this document to recreate or expand the game, ensure you implement:
+- An 8x8 logical grid mapping to 3D world coordinates.
+- A TurnManager that restricts players to 1 unit activation per turn.
+- A strict State Machine for turns: `IDLE -> UNIT_SELECTED -> MOVE_SELECTED -> ANIMATING`.
+- Range algorithms that account for unit collisions (BFS for movement, Chebyshev radius for attacks).

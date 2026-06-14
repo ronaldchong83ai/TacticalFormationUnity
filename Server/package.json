@@ -1,0 +1,12 @@
+{
+  "name": "tactical-formation-relay",
+  "version": "1.0.0",
+  "description": "WebSocket relay server for Tactical Formation multiplayer",
+  "main": "relay-server.js",
+  "scripts": {
+    "start": "node relay-server.js"
+  },
+  "dependencies": {
+    "ws": "^8.16.0"
+  }
+}

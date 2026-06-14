@@ -1,0 +1,56 @@
+To build the WebGL project from the command line, use the following commands inside PowerShell:
+
+1. Standard Build (Faster Runtime, Slower Build Time)
+This is for release. It runs maximum Emscripten optimizations.
+Start-Process -FilePath "C:\Program Files\Unity\Hub\Editor\6000.4.9f1\Editor\Unity.exe" -ArgumentList "-batchmode", "-nographics", "-quit", "-projectPath", "C:\Users\zhang\Downloads\RemoteServer\TacticalFormationUnity", "-executeMethod", "WebGLBuilder.Build", "-buildOutput", "C:\Users\zhang\Downloads\RemoteServer\TacticalFormationUnity\webgl-build", "-logFile", "C:\Users\zhang\Downloads\RemoteServer\TacticalFormationUnity\build.log" -Wait
+
+2. Fast Dev Build (Shorter Build Time, Slower Runtime)
+This skips heavy C++ optimizations so it compiles in a minute or two instead of 10+ minutes.
+Notice the added "-devBuild" argument at the end.
+Start-Process -FilePath "C:\Program Files\Unity\Hub\Editor\6000.4.9f1\Editor\Unity.exe" -ArgumentList "-batchmode", "-nographics", "-quit", "-projectPath", "C:\Users\zhang\Downloads\RemoteServer\TacticalFormationUnity", "-executeMethod", "WebGLBuilder.Build", "-buildOutput", "C:\Users\zhang\Downloads\RemoteServer\TacticalFormationUnity\webgl-build", "-logFile", "C:\Users\zhang\Downloads\RemoteServer\TacticalFormationUnity\build.log", "-devBuild" -Wait
+
+3. Alternative: Direct Invocation (blocks terminal, custom log filename)
+Use the & operator to call Unity directly. This is equivalent to the above but keeps the terminal blocked until done,
+and lets you specify a different log file name (e.g. build_webgl_latest.log) to avoid overwriting previous logs.
+& "C:\Program Files\Unity\Hub\Editor\6000.4.9f1\Editor\Unity.exe" -batchmode -nographics -quit -projectPath "c:\Users\zhang\Downloads\RemoteServer\TacticalFormationUnity" -executeMethod WebGLBuilder.Build -buildOutput "C:\Users\zhang\Downloads\RemoteServer\TacticalFormationUnity\webgl-build" -logFile "c:\Users\zhang\Downloads\RemoteServer\TacticalFormationUnity\build_webgl_latest.log"
+
+4. Testing the WebGL Build locally
+serve.py is a custom HTTP server with proper MIME types and gzip headers required by Unity WebGL.
+Do NOT use "python -m http.server" — it won't set the correct Content-Encoding for .gz files.
+
+cd C:\Users\zhang\Downloads\RemoteServer\TacticalFormationUnity\webgl-build
+python serve.py
+
+Then open your browser and go to http://localhost:8061/
+
+## Multiplayer & Deployment to Ubuntu Server
+
+The game includes multiplayer support via WebSockets utilizing a custom lightweight Python relay server.
+
+### 1. File Uploads to the Server
+Upload the following files to your Ubuntu server:
+- **WebGL Build**: Copy the contents of `webgl-build/` (`index.html`, `Build/`, `TemplateData/`) to `/tmp/webgl/` on the server.
+- **Backend Script**: Copy `Server/relay_server.py` to `/tmp/backend/`.
+- **Deployment Script**: Copy `deploy.sh` to `/tmp/deploy.sh`.
+
+### 2. Run the Deployment Script
+SSH into your Ubuntu server and execute:
+```bash
+chmod +x /tmp/deploy.sh
+sudo /tmp/deploy.sh
+```
+The script will install all dependencies (Nginx, Python3 virtual environment, Certbot), configure compression/routing in Nginx, install the WebSocket server daemon (`tactical-relay.service`), and set up Let's Encrypt SSL.
+
+### 3. Deploy Static Files
+Move your WebGL files to Nginx's web root:
+```bash
+sudo cp -r /tmp/webgl/* /var/www/tactical-formation/
+sudo chown -R www-data:www-data /var/www/tactical-formation
+sudo chmod -R 755 /var/www/tactical-formation
+```
+
+### 4. Admin Commands
+- **Check Relay Server Status**: `sudo systemctl status tactical-relay`
+- **Restart Relay Server**: `sudo systemctl restart tactical-relay`
+- **View Relay Logs**: `sudo journalctl -u tactical-relay -f`
+- **Nginx Configuration**: `/etc/nginx/sites-enabled/tactical-formation`

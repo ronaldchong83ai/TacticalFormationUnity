@@ -1,0 +1,34 @@
+# Unity directories
+/[L|l]ibrary/
+/[T|t]emp/
+/[O|o]bj/
+/[B|b]uild/
+/[B|b]uilds/
+/[L|l]ogs/
+/[U|u]serSettings/
+
+# Visual Studio / IDE directories
+.vs/
+.idea/
+.vscode/
+*.csproj
+*.sln
+*.suo
+*.user
+*.userprefs
+*.unityproj
+*.booproj
+
+# Temporary / Log files
+*.log
+build_webgl_latest.log
+scene_build.log
+
+# WebGL build outputs and thumbnails
+/webgl-build/
+/webgl-build.zip
+/game_thumbnail.png
+
+# OS generated files
+.DS_Store
+Thumbs.db

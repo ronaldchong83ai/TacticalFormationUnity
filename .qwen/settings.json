@@ -1,0 +1,20 @@
+{
+  "permissions": {
+    "allow": [
+      "Agent(Explore)",
+      "Bash(start-process *)",
+      "Bash(powershell *)",
+      "Bash(python *)",
+      "Bash(type *)",
+      "Bash(timeout *)",
+      "Read(C:\\Users\\zhang\\Downloads\\RemoteServer\\webgl-build/**)",
+      "Bash(dir *)",
+      "Bash(\"c:\\program files\\unity\\hub\\editor\\6000.4.9f1\\editor\\unity.exe\" *)",
+      "Bash(set *)",
+      "Bash(%unity_path% *)",
+      "Bash(unity.exe *)",
+      "Bash(findstr *)"
+    ]
+  },
+  "$version": 4
+}
