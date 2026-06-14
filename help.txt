@@ -54,3 +54,7 @@ sudo chmod -R 755 /var/www/tactical-formation
 - **Restart Relay Server**: `sudo systemctl restart tactical-relay`
 - **View Relay Logs**: `sudo journalctl -u tactical-relay -f`
 - **Nginx Configuration**: `/etc/nginx/sites-enabled/tactical-formation`
+
+
+Deploying to Android:
+Start-Process -FilePath "C:\Program Files\Unity\Hub\Editor\6000.4.9f1\Editor\Unity.exe" -ArgumentList "-batchmode", "-nographics", "-quit", "-projectPath", "C:\Users\zhang\Downloads\RemoteServer\TacticalFormationUnity", "-executeMethod", "AndroidBuilder.Build", "-buildOutput", "C:\Users\zhang\Downloads\RemoteServer\TacticalFormationUnity\Builds\Android\TacticalFormation.apk", "-logFile", "C:\Users\zhang\Downloads\RemoteServer\TacticalFormationUnity\build_android.log" -Wait

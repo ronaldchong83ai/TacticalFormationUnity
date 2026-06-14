@@ -32,3 +32,8 @@ scene_build.log
 # OS generated files
 .DS_Store
 Thumbs.db
+
+# Unity temp build folders
+.utmp/
+/[U|u]tmp/
+

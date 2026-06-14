@@ -8,13 +8,18 @@ using TacticalFormation.Data;
 
 #if UNITY_WEBGL && !UNITY_EDITOR
 using System.Runtime.InteropServices;
+#else
+using System.Net.WebSockets;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
 #endif
 
 namespace TacticalFormation.Network
 {
     /// <summary>
     /// Network manager for WebSocket multiplayer.
-    /// Uses JavaScript interop on WebGL, native WebSockets otherwise.
+    /// Uses JavaScript interop on WebGL, native ClientWebSocket on Android/Editor.
     /// </summary>
     public class NetworkManager : MonoBehaviour
     {
@@ -44,6 +49,15 @@ namespace TacticalFormation.Network
         [DllImport("__Internal")] private static extern void WebSocket_Send(string message);
         [DllImport("__Internal")] private static extern void WebSocket_Close();
         [DllImport("__Internal")] private static extern int WebSocket_GetState();
+#else
+        // Native WebSocket for Android / Editor
+        private ClientWebSocket _nativeWs;
+        private CancellationTokenSource _cts;
+        // Thread-safe queue to dispatch received messages to the main thread
+        private readonly Queue<string> _incomingMessages = new Queue<string>();
+        private readonly Queue<string> _outgoingMessages = new Queue<string>();
+        private readonly object _incomingLock = new object();
+        private bool _nativeConnecting = false;
 #endif
 
         private void Awake()
@@ -61,7 +75,7 @@ namespace TacticalFormation.Network
         private IEnumerator Start()
         {
 #if UNITY_WEBGL && !UNITY_EDITOR
-            // Try to load config.json dynamically from StreamingAssets
+            // ----- WebGL: load config.json then resolve URL from browser -----
             string configPath = $"{Application.streamingAssetsPath}/config.json";
             using (UnityEngine.Networking.UnityWebRequest webRequest = UnityEngine.Networking.UnityWebRequest.Get(configPath))
             {
@@ -75,7 +89,7 @@ namespace TacticalFormation.Network
                         if (config != null && !string.IsNullOrEmpty(config.serverUrl))
                         {
                             serverUrl = config.serverUrl;
-                            Debug.Log($"[NetworkManager] Dynamically loaded serverUrl from config.json: {serverUrl}");
+                            Debug.Log($"[NetworkManager] Loaded serverUrl from config.json: {serverUrl}");
                             yield break;
                         }
                     }
@@ -107,10 +121,9 @@ namespace TacticalFormation.Network
                     }
                     else
                     {
-                        // Fallback for play.unity.com or itch.io hosting
                         serverUrl = "wss://tactical-formation.duckdns.org/ws";
                     }
-                    Debug.Log($"[NetworkManager] Dynamically set fallback serverUrl to: {serverUrl}");
+                    Debug.Log($"[NetworkManager] Dynamically set serverUrl to: {serverUrl}");
                 }
             }
             catch (System.Exception ex)
@@ -118,7 +131,104 @@ namespace TacticalFormation.Network
                 Debug.LogError($"[NetworkManager] Failed to parse absoluteURL: {ex.Message}");
             }
 #else
+            // ----- Android / Editor: load config.json from StreamingAssets -----
+            string configPath = System.IO.Path.Combine(Application.streamingAssetsPath, "config.json");
+
+#if UNITY_ANDROID && !UNITY_EDITOR
+            // On Android StreamingAssets lives inside the APK; must use UnityWebRequest
+            using (UnityEngine.Networking.UnityWebRequest webRequest = UnityEngine.Networking.UnityWebRequest.Get(configPath))
+            {
+                yield return webRequest.SendWebRequest();
+                if (webRequest.result == UnityEngine.Networking.UnityWebRequest.Result.Success)
+                {
+                    try
+                    {
+                        var config = JsonUtility.FromJson<ConfigData>(webRequest.downloadHandler.text);
+                        if (config != null && !string.IsNullOrEmpty(config.serverUrl))
+                        {
+                            serverUrl = config.serverUrl;
+                            Debug.Log($"[NetworkManager] Android: loaded serverUrl from config.json: {serverUrl}");
+                        }
+                    }
+                    catch (System.Exception ex)
+                    {
+                        Debug.LogError($"[NetworkManager] Android: failed to parse config.json: {ex.Message}");
+                    }
+                }
+                else
+                {
+                    Debug.LogWarning($"[NetworkManager] Android: could not load config.json, using default serverUrl: {serverUrl}");
+                }
+            }
+#else
+            // Editor: read directly from file
+            if (System.IO.File.Exists(configPath))
+            {
+                try
+                {
+                    string text = System.IO.File.ReadAllText(configPath);
+                    var config = JsonUtility.FromJson<ConfigData>(text);
+                    if (config != null && !string.IsNullOrEmpty(config.serverUrl))
+                    {
+                        serverUrl = config.serverUrl;
+                        Debug.Log($"[NetworkManager] Editor: loaded serverUrl from config.json: {serverUrl}");
+                    }
+                }
+                catch (System.Exception ex)
+                {
+                    Debug.LogError($"[NetworkManager] Editor: failed to parse config.json: {ex.Message}");
+                }
+            }
             yield break;
+#endif
+#endif
+        }
+
+        // -----------------------------------------------------------------------
+        // Update: dispatch queued messages on main thread (native path only)
+        // -----------------------------------------------------------------------
+        private void Update()
+        {
+#if !UNITY_WEBGL || UNITY_EDITOR
+            lock (_incomingLock)
+            {
+                while (_incomingMessages.Count > 0)
+                {
+                    string raw = _incomingMessages.Dequeue();
+
+                    if (raw == "__OPEN__")
+                    {
+                        IsConnected = true;
+                        Debug.Log("[Network] Connected (native)!");
+                    }
+                    else if (raw == "__CLOSE__")
+                    {
+                        IsConnected = false;
+                        Debug.Log("[Network] Disconnected (native).");
+                        OnDisconnected?.Invoke();
+                    }
+                    else if (raw.StartsWith("__ERROR__"))
+                    {
+                        string err = raw.Substring("__ERROR__".Length);
+                        Debug.LogError($"[Network] Error: {err}");
+                        OnError?.Invoke(err);
+                    }
+                    else
+                    {
+                        Debug.Log($"[Network] Received: {raw}");
+                        OnMessageReceived?.Invoke(raw);
+                        ProcessMessage(raw);
+                    }
+                }
+            }
+#endif
+        }
+
+        private void OnDestroy()
+        {
+#if !UNITY_WEBGL || UNITY_EDITOR
+            _cts?.Cancel();
+            _nativeWs?.Dispose();
 #endif
         }
 
@@ -128,9 +238,7 @@ namespace TacticalFormation.Network
 #if UNITY_WEBGL && !UNITY_EDITOR
             WebSocket_Connect(serverUrl);
 #else
-            // For Editor testing, simulate connection
-            IsConnected = true;
-            Debug.Log("[Network] Editor mode: simulated connection");
+            ConnectNative();
 #endif
         }
 
@@ -138,10 +246,109 @@ namespace TacticalFormation.Network
         {
 #if UNITY_WEBGL && !UNITY_EDITOR
             WebSocket_Close();
+#else
+            _cts?.Cancel();
+            if (_nativeWs != null && (_nativeWs.State == WebSocketState.Open || _nativeWs.State == WebSocketState.Connecting))
+            {
+                _ = _nativeWs.CloseAsync(WebSocketCloseStatus.NormalClosure, "Disconnect", CancellationToken.None);
+            }
 #endif
             IsConnected = false;
             OnDisconnected?.Invoke();
         }
+
+#if !UNITY_WEBGL || UNITY_EDITOR
+        private async void ConnectNative()
+        {
+            if (_nativeConnecting) return;
+            _nativeConnecting = true;
+
+            try
+            {
+                _cts?.Cancel();
+                _nativeWs?.Dispose();
+                _cts = new CancellationTokenSource();
+                _nativeWs = new ClientWebSocket();
+
+                string url = serverUrl;
+                // Unity editor uses ws; ensure URI is valid
+                await _nativeWs.ConnectAsync(new Uri(url), _cts.Token);
+
+                lock (_incomingLock) { _incomingMessages.Enqueue("__OPEN__"); }
+
+                // Start receive loop
+                _ = ReceiveLoopAsync(_cts.Token);
+            }
+            catch (Exception ex)
+            {
+                lock (_incomingLock) { _incomingMessages.Enqueue($"__ERROR__{ex.Message}"); }
+            }
+            finally
+            {
+                _nativeConnecting = false;
+            }
+        }
+
+        private async Task ReceiveLoopAsync(CancellationToken ct)
+        {
+            var buffer = new byte[8192];
+            var sb = new StringBuilder();
+
+            try
+            {
+                while (_nativeWs.State == WebSocketState.Open && !ct.IsCancellationRequested)
+                {
+                    sb.Clear();
+                    WebSocketReceiveResult result;
+                    do
+                    {
+                        result = await _nativeWs.ReceiveAsync(new ArraySegment<byte>(buffer), ct);
+                        if (result.MessageType == WebSocketMessageType.Close)
+                        {
+                            lock (_incomingLock) { _incomingMessages.Enqueue("__CLOSE__"); }
+                            return;
+                        }
+                        sb.Append(Encoding.UTF8.GetString(buffer, 0, result.Count));
+                    }
+                    while (!result.EndOfMessage);
+
+                    string msg = sb.ToString();
+                    lock (_incomingLock) { _incomingMessages.Enqueue(msg); }
+                }
+            }
+            catch (OperationCanceledException) { /* normal shutdown */ }
+            catch (Exception ex)
+            {
+                lock (_incomingLock) { _incomingMessages.Enqueue($"__ERROR__{ex.Message}"); }
+            }
+            finally
+            {
+                lock (_incomingLock) { _incomingMessages.Enqueue("__CLOSE__"); }
+            }
+        }
+
+        private async void SendNative(string message)
+        {
+            if (_nativeWs == null || _nativeWs.State != WebSocketState.Open)
+            {
+                Debug.LogWarning("[Network] Cannot send — not connected.");
+                return;
+            }
+            try
+            {
+                byte[] bytes = Encoding.UTF8.GetBytes(message);
+                await _nativeWs.SendAsync(new ArraySegment<byte>(bytes), WebSocketMessageType.Text, true, _cts?.Token ?? CancellationToken.None);
+            }
+            catch (Exception ex)
+            {
+                Debug.LogError($"[Network] Send error: {ex.Message}");
+            }
+        }
+#endif
+
+        // -----------------------------------------------------------------------
+        // Game API
+        // -----------------------------------------------------------------------
 
         private string GetOrCreatePlayerId()
         {
@@ -195,12 +402,12 @@ namespace TacticalFormation.Network
 
         public void SendUnitAttacked(string attackerId, string defenderId, bool useAbility, List<TargetResult> targets)
         {
-            var msg = new UnitAttackedMsg 
-            { 
-                attackerId = attackerId, 
-                defenderId = defenderId, 
-                useAbility = useAbility, 
-                targets = targets ?? new List<TargetResult>() 
+            var msg = new UnitAttackedMsg
+            {
+                attackerId = attackerId,
+                defenderId = defenderId,
+                useAbility = useAbility,
+                targets = targets ?? new List<TargetResult>()
             };
             Send(NetSerializer.Serialize("unit_attacked", msg));
         }
@@ -217,10 +424,13 @@ namespace TacticalFormation.Network
             WebSocket_Send(message);
 #else
             Debug.Log($"[Network] Send: {message}");
+            SendNative(message);
 #endif
         }
 
-        // Called from JavaScript via SendMessage
+        // -----------------------------------------------------------------------
+        // WebGL callbacks (called from JavaScript via SendMessage)
+        // -----------------------------------------------------------------------
         public void OnWebSocketOpen(string _)
         {
             Debug.Log("[Network] Connected!");
@@ -247,6 +457,9 @@ namespace TacticalFormation.Network
             OnError?.Invoke(error);
         }
 
+        // -----------------------------------------------------------------------
+        // Message processing (shared between WebGL and native)
+        // -----------------------------------------------------------------------
         private void ProcessMessage(string json)
         {
             try
@@ -299,11 +512,9 @@ namespace TacticalFormation.Network
                         {
                             var errObj = NetSerializer.DeserializeData<ErrorMessageMsg>(msg);
                             if (errObj != null && !string.IsNullOrEmpty(errObj.message))
-                            {
                                 errStr = errObj.message;
-                            }
                         }
-                        catch {}
+                        catch { }
                         OnError?.Invoke(errStr);
                         break;
                 }

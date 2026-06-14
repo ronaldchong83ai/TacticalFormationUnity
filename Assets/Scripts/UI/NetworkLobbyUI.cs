@@ -763,7 +763,7 @@ namespace TacticalFormation.UI
         private System.Collections.IEnumerator WaitUntilConnected(System.Action onConnected)
         {
             var net = NetworkManager.Instance;
-            float timeout = 5f;
+            float timeout = 15f;
             float elapsed = 0f;
             while (net != null && !net.IsConnected && elapsed < timeout)
             {

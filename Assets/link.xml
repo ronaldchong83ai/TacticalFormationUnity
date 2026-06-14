@@ -1,3 +1,21 @@
 <linker>
+  <!-- Existing Unity module preservation -->
   <assembly fullname="UnityEngine.PhysicsModule" preserve="all"/>
+
+  <!-- Preserve native WebSocket support for Android (ClientWebSocket) -->
+  <assembly fullname="System" preserve="all"/>
+  <assembly fullname="System.Net.WebSockets" preserve="all"/>
+  <assembly fullname="System.Net.WebSockets.Client" preserve="all"/>
+  <assembly fullname="System.Net.Http" preserve="all"/>
+  <assembly fullname="System.Net.Security" preserve="all"/>
+  <assembly fullname="System.Security" preserve="all"/>
+  <assembly fullname="System.Threading" preserve="all"/>
+  <assembly fullname="mscorlib">
+    <namespace fullname="System.Net" preserve="all"/>
+    <namespace fullname="System.Net.Sockets" preserve="all"/>
+    <namespace fullname="System.Net.Security" preserve="all"/>
+    <namespace fullname="System.Security.Cryptography" preserve="all"/>
+    <namespace fullname="System.Security.Cryptography.X509Certificates" preserve="all"/>
+    <namespace fullname="System.Threading.Tasks" preserve="all"/>
+  </assembly>
 </linker>
